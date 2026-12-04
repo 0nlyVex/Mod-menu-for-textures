@@ -1,21 +1,50 @@
-# NRC Customizer (Fabric, Minecraft 1.21.11)
+package dev.nrctweaks;
 
-Client-Mod: Customizer-Menue (Standard-Taste RIGHT SHIFT, in Optionen > Steuerung aenderbar),
-7 Items mit je eigenem Resource Pack, 8 selbst erzeugte Anime-Skys (1024px-Cubemaps), Vanilla-Sky.
-Einstellungen: `.minecraft/config/nrctweaks.json` (gelten global: Neustart, Welt- und Serverwechsel).
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import org.joml.Matrix4f;
 
-## Bauen
-1. Empfohlen: Fabric-Template fuer 1.21.11 von https://fabricmc.net/develop/template/ erzeugen und `gradlew`,
-   `gradlew.bat` und den Ordner `gradle/` in dieses Projekt kopieren (ich konnte den Gradle-Wrapper offline nicht erzeugen).
-2. Versionen in `gradle.properties` mit https://fabricmc.net/develop/ abgleichen.
-3. `./gradlew build`  ->  fertige JAR in `build/libs/nrc-customizer-1.0.0.jar` (nicht die `-sources.jar`).
-4. JAR + Fabric API in den mods-Ordner legen.
+public final class SkyboxRenderer {
+    private static final float D = 100f;
+    private static final float[][] FACES = {
+            {0, 0, -1, 1, 0, 0, 0, 1, 0},
+            {0, 0, 1, -1, 0, 0, 0, 1, 0},
+            {1, 0, 0, 0, 0, 1, 0, 1, 0},
+            {-1, 0, 0, 0, 0, -1, 0, 1, 0},
+            {0, 1, 0, 1, 0, 0, 0, 0, -1},
+            {0, -1, 0, 1, 0, 0, 0, 0, 1},
+    };
 
-## Funktionsweise (Items)
-Die Mod baut aus den gewaehlten Texturen ein kleines Pack `resourcepacks/nrc_customizer_auto`, schaltet es
-ganz oben ein und laedt Ressourcen neu. Unterstuetzt werden Texturen (PNG); Custom-Modelle/CIT nicht.
+    public static boolean draw(Skybox sky) {
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
+            PoseStack stack = new PoseStack();
+            Matrix4f m = stack.last().pose();
+            for (int i = 0; i < 6; i++) {
+                float[] f = FACES[i];
+                VertexConsumer vc = buffers.getBuffer(RenderTypes.celestial(sky.face(Skybox.FACES[i])));
+                corner(vc, m, f, -1, 1, 0, 0);
+                corner(vc, m, f, 1, 1, 1, 0);
+                corner(vc, m, f, 1, -1, 1, 1);
+                corner(vc, m, f, -1, -1, 0, 1);
+                buffers.endBatch();
+            }
+            return true;
+        } catch (Throwable t) {
+            NrcTweaks.LOGGER.error("Skybox rendering failed, falling back to vanilla sky", t);
+            Config.get().skyEnabled = false;
+            return false;
+        }
+    }
 
-## Unsichere Stellen (nicht gegen die 1.21.11-Quellen pruefbar gewesen)
-- `SkyRendererMixin` (Injektionsziel `SkyRenderer#renderSkyDisc`) und `SkyboxRenderer` (`RenderType.celestial`).
-  Die Mixin-Config ist `required:false`, d.h. bei falscher Signatur startet das Spiel trotzdem, nur der Sky bleibt Vanilla.
-- Fehler bitte als Log/Build-Ausgabe schicken, dann wird exakt nachgezogen.
+    private static void corner(VertexConsumer vc, Matrix4f m, float[] f, float a, float b, float u, float v) {
+        float x = (f[0] + a * f[3] + b * f[6]) * D;
+        float y = (f[1] + a * f[4] + b * f[7]) * D;
+        float z = (f[2] + a * f[5] + b * f[8]) * D;
+        vc.addVertex(m, x, y, z).setUv(u, v).setColor(1f, 1f, 1f, 1f);
+    }
+}
